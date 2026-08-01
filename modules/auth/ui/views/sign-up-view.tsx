@@ -1,10 +1,11 @@
 "use client";
 
 import Link from 'next/link';
-import { useRouter } from "next/navigation";
-import { useState } from 'react';
+import {FaGithub, FaGoogle} from 'react-icons/fa';
+import { useRouter, useSearchParams } from "next/navigation"; 
+import { useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod'; 
+import { z } from 'zod';
 import { OctagonAlertIcon } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
 
@@ -15,7 +16,6 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 
-// Added name validation alongside password complexity criteria
 const signUpSchema = z.object({
   name: z
     .string()
@@ -49,167 +49,216 @@ const signUpSchema = z.object({
 });
 
 const SignUpView = () => {
-    const router = useRouter();
-    const [error, setError] = useState<string | null>(null);
-    const [pending, setPending] = useState(false);
+  const router = useRouter();
+  const searchParams = useSearchParams(); 
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
-    const form = useForm<z.infer<typeof signUpSchema>>({
-        resolver: zodResolver(signUpSchema),
-        defaultValues: {
-            name: "",
-            email: "",
-            password: "",
-            confirmPassword: ""
+  // Catch back-redirect failures from external OAuth steps
+  useEffect(() => {
+    const authError = searchParams.get("error");
+    if (authError) {
+      if (authError === "OAuthCallbackError") {
+        setError("This social account couldn't be connected. The email may already exist under a different login method.");
+      } else if (authError === "access_denied") {
+        setError("Registration cancelled or access was rejected by the social platform.");
+      } else {
+        setError("An error occurred during social registration. Please try again.");
+      }
+    }
+  }, [searchParams]);
+
+  const form = useForm<z.infer<typeof signUpSchema>>({
+    resolver: zodResolver(signUpSchema),
+    defaultValues: {
+      name: "",
+      email: "",
+      password: "",
+      confirmPassword: ""
+    },
+  });
+
+  const onSubmit = (data: z.infer<typeof signUpSchema>) => {
+    setError(null);
+    setPending(true);
+
+    authClient.signUp.email(
+      {
+        email: data.email,
+        password: data.password,
+        name: data.name, 
+      },
+      {
+        onSuccess: () => {
+          router.push("/");
         },
-    });
+        onError: ({ error }) => {
+          setError(error.message);
+          setPending(false);
+        }
+      }
+    );
+  };
 
-    const onSubmit = (data: z.infer<typeof signUpSchema>) => {
-        setError(null);
-        setPending(true);
-        
-        authClient.signUp.email(
-            {
-                email: data.email,
-                password: data.password,
-                name: data.name, // Forwards user data directly instead of generating email fallback names
-            },
-            {
-                onSuccess: () => {
-                    router.push("/");
-                },
-                onError: ({ error }) => {
-                    setError(error.message);
-                    setPending(false);
-                }
-            }
-        );
-    };
+  // Safe launcher wrapper for cross-domain popups/redirects
+  const handleSocialSignUp = async (provider: "google" | "github") => {
+    setError(null);
+    setPending(true);
+    try {
+      await authClient.signIn.social({
+        provider,
+        callbackURL: "/", 
+      });
+    } catch (err: any) {
+      setError(err?.message || "An unexpected error occurred while launching social authentication.");
+      setPending(false);
+    }
+  };
 
-    return (
-        <div className="flex flex-col gap-6">
-            <Card className="overflow-hidden p-0">
-                <CardContent className="grid md:grid-cols-2 p-0">
-                    
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="p-6 md:p-8">
-                        <div className="flex flex-col gap-6">
-                            <div className="flex flex-col items-center text-center">
-                                <h1 className="text-2xl font-bold">
-                                    Create An Account
-                                </h1>
-                                <p className="text-muted-foreground text-balance">
-                                    Get started with your Meet.AI profile
-                                </p>
-                            </div>
-                            
-                            <div className="grid gap-3">
-                                {/* Name Input Field */}
-                                <Controller
-                                    control={form.control}
-                                    name="name"
-                                    render={({ field, fieldState }) => (
-                                        <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
-                                            <FieldLabel>Full Name</FieldLabel>
-                                            <Input
-                                                type="text"
-                                                placeholder="John Doe"
-                                                aria-invalid={!!fieldState.error}
-                                                {...field}
-                                            />
-                                            <FieldError>{fieldState.error?.message}</FieldError>
-                                        </Field>
-                                    )}
-                                />
+  return (
+    <div className="flex flex-col gap-6">
+      <Card className="overflow-hidden p-0">
+        <CardContent className="grid md:grid-cols-2 p-0">
 
-                                {/* Email Input Field */}
-                                <Controller
-                                    control={form.control}
-                                    name="email"
-                                    render={({ field, fieldState }) => (
-                                        <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
-                                            <FieldLabel>Email Address</FieldLabel>
-                                            <Input
-                                                type="email"
-                                                placeholder="you@example.com"
-                                                aria-invalid={!!fieldState.error}
-                                                {...field}
-                                            />
-                                            <FieldError>{fieldState.error?.message}</FieldError>
-                                        </Field>
-                                    )}
-                                />
+          <form onSubmit={form.handleSubmit(onSubmit)} className="p-6 md:p-8">
+            <div className="flex flex-col gap-6">
+              <div className="flex flex-col items-center text-center">
+                <h1 className="text-2xl font-bold">
+                  Create An Account
+                </h1>
+                <p className="text-muted-foreground text-balance">
+                  Get started with your Meet.AI profile
+                </p>
+              </div>
 
-                                {/* Password Input Field */}
-                                <Controller
-                                    control={form.control}
-                                    name="password"
-                                    render={({ field, fieldState }) => (
-                                        <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
-                                            <FieldLabel>Password</FieldLabel>
-                                            <Input
-                                                type="password"
-                                                placeholder="••••••••"
-                                                aria-invalid={!!fieldState.error}
-                                                {...field}
-                                            />
-                                            <FieldError>{fieldState.error?.message}</FieldError>
-                                        </Field>
-                                    )}
-                                />
+              <div className="grid gap-3">
+                {/* Name Input Field */}
+                <Controller
+                  control={form.control}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
+                      <FieldLabel>Full Name</FieldLabel>
+                      <Input
+                        type="text"
+                        placeholder="John Doe"
+                        aria-invalid={!!fieldState.error}
+                        {...field}
+                      />
+                      <FieldError>{fieldState.error?.message}</FieldError>
+                    </Field>
+                  )}
+                />
 
-                                {/* Confirm Password Input Field */}
-                                <Controller
-                                    control={form.control}
-                                    name="confirmPassword"
-                                    render={({ field, fieldState }) => (
-                                        <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
-                                            <FieldLabel>Confirm Password</FieldLabel>
-                                            <Input
-                                                type="password"
-                                                placeholder="••••••••"
-                                                aria-invalid={!!fieldState.error}
-                                                {...field}
-                                            />
-                                            <FieldError>{fieldState.error?.message}</FieldError>
-                                        </Field>
-                                    )}
-                                />
-                            </div>
+                {/* Email Input Field */}
+                <Controller
+                  control={form.control}
+                  name="email"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
+                      <FieldLabel>Email Address</FieldLabel>
+                      <Input
+                        type="email"
+                        placeholder="you@example.com"
+                        aria-invalid={!!fieldState.error}
+                        {...field}
+                      />
+                      <FieldError>{fieldState.error?.message}</FieldError>
+                    </Field>
+                  )}
+                />
 
-                            {!!error && (
-                                <Alert className="bg-destructive/10 border-none">
-                                    <OctagonAlertIcon className="h-4 w-4 text-destructive" />
-                                    <AlertTitle>{error}</AlertTitle>
-                                </Alert>
-                            )}
+                {/* Password Input Field */}
+                <Controller
+                  control={form.control}
+                  name="password"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
+                      <FieldLabel>Password</FieldLabel>
+                      <Input
+                        type="password"
+                        placeholder="••••••••"
+                        aria-invalid={!!fieldState.error}
+                        {...field}
+                      />
+                      <FieldError>{fieldState.error?.message}</FieldError>
+                    </Field>
+                  )}
+                />
 
-                            <Button type="submit" className="w-full" disabled={pending}>
-                                Sign Up
-                            </Button>
+                {/* Confirm Password Input Field */}
+                <Controller
+                  control={form.control}
+                  name="confirmPassword"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={!!fieldState.error} className="group data-[invalid=true]:text-destructive">
+                      <FieldLabel>Confirm Password</FieldLabel>
+                      <Input
+                        type="password"
+                        placeholder="••••••••"
+                        aria-invalid={!!fieldState.error}
+                        {...field}
+                      />
+                      <FieldError>{fieldState.error?.message}</FieldError>
+                    </Field>
+                  )}
+                />
+              </div>
 
-                            <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
-                                <span className="bg-card text-muted-foreground relative z-10 px-2">or register with</span>
-                            </div>
+              {!!error && (
+                <Alert className="bg-destructive/10 border-none">
+                  <OctagonAlertIcon className="h-4 w-4 text-destructive" />
+                  <AlertTitle>{error}</AlertTitle>
+                </Alert>
+              )}
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <Button variant="outline" type="button" className="w-full">
-                                    Google
-                                </Button>
-                                <Button variant="outline" type="button" className="w-full">
-                                    Github
-                                </Button>
-                            </div>
+              <Button type="submit" className="w-full" disabled={pending}>
+                Sign Up
+              </Button>
 
-                            <div className="text-center text-sm">
-                                Already Have An Account? <Link href="/sign-in" className="underline underline-offset-4">Sign In</Link>
-                            </div>
-                        </div>
-                    </form>
-                     <div className="bg-radial from-green-700 to-green-900 relative hidden md:flex flex-col gap-y-4 justify-center items-center">
-                        <img src="/logo.svg" alt="logo" className="h-23 w-23" />
-                        <p className="text-2xl font-semibold text-white">Meet.AI</p>
-                    </div>
- </CardContent>
-            </Card>
+              <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
+                <span className="bg-card text-muted-foreground relative z-10 px-2">or register with</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <Button 
+                  variant="outline" 
+                  type="button" 
+                  className="w-full" 
+                  disabled={pending}
+                  onClick={() => handleSocialSignUp("google")}
+                >
+                  <FaGoogle className="mr-2" /> Google
+                </Button>
+                <Button 
+                  variant="outline" 
+                  type="button" 
+                  className="w-full" 
+                  disabled={pending}
+                  onClick={() => handleSocialSignUp("github")}
+                >
+                  <FaGithub className="mr-2" /> GitHub
+                </Button>
+              </div>
+
+              <div className="text-center text-sm">
+                Already Have An Account? <Link href="/sign-in" className="underline underline-offset-4">Sign In</Link>
+              </div>
             </div>
-    )};
-    export default SignUpView;
+          </form>
+          
+          <div className="bg-radial from-green-700 to-green-900 relative hidden md:flex flex-col gap-y-4 justify-center items-center">
+            <img src="/logo.svg" alt="logo" className="h-23 w-23" />
+            <p className="text-2xl font-semibold text-white">Meet.AI</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="text-muted-foreground *:[a]:hover:text-primary text-center text-xs text-balance *:[a]:underline *:[a]:underline-offset-4">
+        By Clicking Continue, You Agree To Our <a href='#'>Terms Of Service</a> and <a href='#'>Privacy Policy</a>
+      </div>
+    </div>
+  );
+};
+
+export default SignUpView;
